@@ -2003,6 +2003,10 @@ static LogicalResult convertParameterAttr(llvm::AttrBuilder &attrBuilder,
         attrBuilder.addAttribute(llvmKind);
         return success();
       })
+      .Case([&](LLVM::CapturesAttr captures) {
+        attrBuilder.addCapturesAttr(captures.getCaptureInfo());
+        return success();
+      })
       .Case([&](LLVM::ConstantRangeAttr rangeAttr) {
         attrBuilder.addConstantRangeAttr(
             llvmKind,
@@ -2055,9 +2059,13 @@ LogicalResult ModuleTranslation::convertArgAndResultAttrs(
       auto argAttrs = cast<DictionaryAttr>(argAttrsArray[argAttrIdx++]);
       if (argAttrs.empty())
         continue;
+      // Intrinsics can carry argument dictionaries without a call verifier.
+      if (failed(LLVM::CapturesAttr::verifyArgument(attrsOp, argAttrs,
+                                                    attrsOp->getResultTypes())))
+        return failure();
       // Convert and add attributes to the call instruction.
-      FailureOr<llvm::AttrBuilder> attrBuilder =
-          convertParameterAttrs(attrsOp->getLoc(), argAttrs);
+      FailureOr<llvm::AttrBuilder> attrBuilder = convertParameterAttrs(
+          attrsOp->getLoc(), LLVM::CapturesAttr::upgradeNoCapture(argAttrs));
       if (failed(attrBuilder))
         return failure();
       call->addParamAttrs(argIdx, *attrBuilder);
@@ -2165,8 +2173,8 @@ LogicalResult ModuleTranslation::convertFunctionSignatures() {
     // Convert argument attributes.
     for (auto [argIdx, llvmArg] : llvm::enumerate(llvmFunc->args())) {
       if (DictionaryAttr argAttrs = function.getArgAttrDict(argIdx)) {
-        FailureOr<llvm::AttrBuilder> attrBuilder =
-            convertParameterAttrs(function, argIdx, argAttrs);
+        FailureOr<llvm::AttrBuilder> attrBuilder = convertParameterAttrs(
+            function, argIdx, LLVM::CapturesAttr::upgradeNoCapture(argAttrs));
         if (failed(attrBuilder))
           return failure();
         llvmArg.addAttrs(*attrBuilder);

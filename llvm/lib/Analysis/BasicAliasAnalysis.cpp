@@ -2063,11 +2063,13 @@ static bool multiplyByScaleNoWrap(const VariableGEPIndex &Var) {
   if (Var.IsNSW)
     return true;
 
-  int ValOrigBW = Var.Val.V->getType()->getPrimitiveSizeInBits();
+  int EffectiveOrigBW = Var.Val.V->getType()->getPrimitiveSizeInBits() -
+                        Var.Val.TruncBits +
+                        (Var.Val.ZExtBits > 0 ? Var.Val.SExtBits : 0);
   // If Scale is small enough so that abs(V*Scale) >= abs(Scale) holds.
-  // The max value of abs(V) is 2^ValOrigBW - 1. Multiplying with a
-  // constant smaller than 2^(bitwidth(Val) - ValOrigBW) won't wrap.
-  int MaxScaleValueBW = Var.Val.getBitWidth() - ValOrigBW;
+  // The max value of abs(Val) is 2^EffectiveOrigBW - 1. Multiplying with a
+  // constant smaller than 2^(bitwidth(Val) - EffectiveOrigBW) won't wrap.
+  int MaxScaleValueBW = Var.Val.getBitWidth() - EffectiveOrigBW;
   if (MaxScaleValueBW <= 0)
     return false;
   return Var.Scale.ule(
